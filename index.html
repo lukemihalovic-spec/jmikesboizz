@@ -287,6 +287,8 @@
     .badge-freebird { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(96, 165, 250, 0.5); }
     .badge-bob { background: var(--purple-bg); color: var(--purple); border: 1px solid rgba(192, 132, 252, 0.5); }
     .badge-cuck { background: var(--danger-bg); color: var(--danger); border: 1px solid rgba(248, 113, 113, 0.5); }
+    .badge-parframe { background: rgba(148, 163, 184, 0.16); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.55); }
+    .badge-starframe { background: linear-gradient(90deg, rgba(250, 204, 21, 0.24), rgba(52, 211, 153, 0.2)); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.65); }
 
     /* Hole Quick Strip */
     .hole-strip {
@@ -369,7 +371,42 @@
 
     .step-btn.plus { background: rgba(52, 211, 153, 0.18); border-color: rgba(52, 211, 153, 0.4); color: var(--accent); }
 
-    .score-val { width: 44px; text-align: center; font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
+    .score-val { width: 44px; text-align: center; font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; border-radius: 8px; }
+    .score-val:active { background: rgba(255,255,255,0.08); }
+    .mull-btn {
+      min-width: 28px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.03em;
+      border: 1.5px solid rgba(96, 165, 250, 0.55);
+      background: rgba(59, 130, 246, 0.12);
+      color: #60a5fa;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mull-btn.avail {
+      border-color: rgba(96, 165, 250, 0.65);
+      background: rgba(59, 130, 246, 0.14);
+      color: #93c5fd;
+    }
+    .mull-btn.used-here {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #ffffff;
+      box-shadow: 0 0 10px rgba(59, 130, 246, 0.45);
+    }
+    .mull-btn.used-other {
+      border-color: rgba(96, 165, 250, 0.25);
+      background: rgba(59, 130, 246, 0.06);
+      color: rgba(147, 197, 253, 0.55);
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
     .score-val.birdie { color: #34d399; }
     .score-val.eagle { color: #60a5fa; }
     .score-val.bogey { color: #fbbf24; }
@@ -734,10 +771,13 @@
 
       <div class="card">
         <div class="card-title">Google Sheets Live Sync</div>
-        <label class="field-label" for="scriptUrlInput">Google Apps Script Web App URL</label>
+        <label class="field-label" for="scriptUrlInput">Google Apps Script Web App URL (ends in /exec)</label>
         <input type="url" id="scriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
-        <p style="font-size:12px; color:var(--muted); margin:8px 0 0; line-height:1.4;">
-          Paste the deployed Web App URL from the Sheet's <strong>Sync Setup</strong> tab. Saved locally on this device.
+        <div class="row-actions" style="margin-top:8px;">
+          <button class="btn-blue" id="testSyncUrlBtn" type="button" style="flex:1;">Test Sync URL</button>
+        </div>
+        <p style="font-size:11.5px; color:var(--muted); margin:8px 0 0; line-height:1.45;">
+          Must be the deployed <strong>Apps Script Web App</strong> URL ending in <code>/exec</code> (NOT the Google Sheet URL or <code>/dev</code>), with <strong>Who has access: Anyone</strong>. After editing the script, use <strong>Deploy → Manage deployments → Edit → New version → Deploy</strong>.
         </p>
         <div class="status-box" id="urlStatusBox"></div>
       </div>
@@ -748,7 +788,7 @@
           <span id="settingsParTotal" style="color:var(--accent);">Par 55</span>
         </div>
         <p style="font-size:12px; color:var(--muted); margin:0 0 10px;">
-          Defaults to 17 Par 3s + 1 Par 4 (Hole 18). Adjust for alt pins or tees.
+          Defaults to 17 Par 3s + 1 Par 4 (Hole 13). Adjust for alt pins or tees.
         </p>
         <div class="par-grid" id="parEditorGrid"></div>
       </div>
@@ -829,7 +869,8 @@
   <script>
     (() => {
       const STORAGE_KEY = 'j_mikes_boizz_calvert_v2';
-      const DEFAULT_PARS = [3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,4]; // 17 Par 3s + 1 Par 4 = 55
+      const OLD_DEFAULT_PARS = [3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,4];
+      const DEFAULT_PARS = [3,3,3,3,3,3,3,3,3,3,3,3,4,3,3,3,3,3]; // Hole 13 Par 4, Hole 18 Par 3 (Total Par 55)
       const DEFAULT_ROSTER = [
         { id: 'p1', name: 'Luke', active: true },
         { id: 'p2', name: 'Kyle Y', active: true },
@@ -868,6 +909,7 @@
             notes: '',
             weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
             playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
+            mulligans: {},
             scores: {}
           },
           history: []
@@ -889,10 +931,11 @@
           );
           if (!round.weather) round.weather = { condition: '', tempF: '', windMph: '', gustMph: '' };
           if (!round.playoff) round.playoff = { status: 'none', winnerId: null, tiedIds: [], holes: [] };
+          if (!round.mulligans) round.mulligans = {};
           if (round.startHole !== 10) round.startHole = 1;
           return Object.assign(defaultState(), parsed, {
             roster: Array.isArray(parsed.roster) && parsed.roster.length ? parsed.roster : JSON.parse(JSON.stringify(DEFAULT_ROSTER)),
-            pars: Array.isArray(parsed.pars) && parsed.pars.length === 18 ? parsed.pars : DEFAULT_PARS.slice(),
+            pars: (Array.isArray(parsed.pars) && parsed.pars.length === 18 && JSON.stringify(parsed.pars) !== JSON.stringify(OLD_DEFAULT_PARS)) ? parsed.pars : DEFAULT_PARS.slice(),
             round,
             history: Array.isArray(parsed.history) ? parsed.history : []
           });
@@ -929,6 +972,43 @@
 
       function hasAnyScoreInRound() {
         return Object.values(state.round.scores || {}).some(arr => Array.isArray(arr) && arr.some(v => Number(v) > 0));
+      }
+
+      function getMullObj(pid, mapOverride) {
+        const m = mapOverride || (state.round.mulligans = state.round.mulligans || {});
+        if (!m[pid]) m[pid] = { front: null, back: null };
+        return m[pid];
+      }
+
+      function isMulliganOnHole(pid, holeIdx, mapOverride) {
+        const mo = getMullObj(pid, mapOverride);
+        return (holeIdx < 9 ? mo.front : mo.back) === holeIdx;
+      }
+
+      function countMulligansUsed(pid, mapOverride) {
+        const mo = getMullObj(pid, mapOverride);
+        let c = 0;
+        if (mo.front !== null && mo.front !== undefined) c++;
+        if (mo.back !== null && mo.back !== undefined) c++;
+        return c;
+      }
+
+      function toggleMulligan(pid, holeIdx) {
+        const mo = getMullObj(pid);
+        const key = holeIdx < 9 ? 'front' : 'back';
+        const usedAt = mo[key];
+        if (usedAt === holeIdx) {
+          mo[key] = null;
+          toast('Mulligan cleared');
+        } else if (usedAt === null || usedAt === undefined) {
+          mo[key] = holeIdx;
+          toast(`Mulligan used on Hole ${holeIdx + 1}`);
+        } else {
+          toast(`Already used on Hole ${usedAt + 1} for this 9`);
+          return;
+        }
+        saveState();
+        renderLive();
       }
 
       function wmoToCondition(code) {
@@ -976,29 +1056,44 @@
 
         const points = {};
         const freeBird = {};
+        const bobMarley = {};
         const cuck = {};
         players.forEach(p => {
           points[p.id] = 0;
           freeBird[p.id] = false;
+          bobMarley[p.id] = false;
           cuck[p.id] = false;
         });
 
         if (!allEntered || valid.length === 0) {
-          return { allEntered, min: null, isPush: false, points, freeBird, cuck, freeBirdPlayer: null, cuckPlayer: null, complete: false };
+          return { allEntered, min: null, isPush: false, points, freeBird, bobMarley, cuck, freeBirdPlayer: null, bobMarleyPlayers: [], cuckPlayer: null, frame: '', complete: false };
         }
 
         const min = Math.min(...valid.map(x => x.strokes));
         const allSame = players.length >= 2 && valid.every(x => x.strokes === min);
 
         let freeBirdPlayer = null;
+        let bobMarleyPlayers = [];
         const birdies = valid.filter(x => x.strokes <= par - 1);
         if (birdies.length === 1 && players.length >= 2) {
           freeBird[birdies[0].id] = true;
           freeBirdPlayer = birdies[0].name;
+        } else if (birdies.length === 3) {
+          // Bob Marley = EXACTLY 3 separate players birdie the same hole
+          birdies.forEach(b => {
+            bobMarley[b.id] = true;
+            bobMarleyPlayers.push(b.name);
+          });
+        }
+
+        let frame = '';
+        if (players.length >= 2) {
+          if (valid.every(x => x.strokes <= par - 1)) frame = 'Star Frame';
+          else if (valid.every(x => x.strokes === par)) frame = 'Par Frame';
         }
 
         if (allSame) {
-          return { allEntered: true, min, isPush: true, points, freeBird, cuck, freeBirdPlayer, cuckPlayer: null, complete: true };
+          return { allEntered: true, min, isPush: true, points, freeBird, bobMarley, cuck, freeBirdPlayer, bobMarleyPlayers, cuckPlayer: null, frame, complete: true };
         }
 
         let winners = [];
@@ -1018,7 +1113,7 @@
           cuckPlayer = losers[0].name;
         }
 
-        return { allEntered: true, min, isPush: false, points, freeBird, cuck, freeBirdPlayer, cuckPlayer, complete: true };
+        return { allEntered: true, min, isPush: false, points, freeBird, bobMarley, cuck, freeBirdPlayer, bobMarleyPlayers, cuckPlayer, frame, complete: true };
       }
 
       function computeRoundStats(players, scoresMap, pars, roundObjForStats) {
@@ -1032,15 +1127,21 @@
           pushes: 0,
           birdies: 0,
           freeBirds: 0,
-          bobMarley: false,
-          cucks: 0
+          bobMarleys: 0,
+          cucks: 0,
+          mulligansUsed: 0,
+          parFrames: 0,
+          starFrames: 0
         }));
         const byId = {};
         rows.forEach(r => byId[r.id] = r);
         let completedHoles = 0;
         let totalPushes = 0;
         const freeBirdEvents = [];
+        const bobMarleyEvents = [];
         const cuckEvents = [];
+        const parFrameEvents = [];
+        const starFrameEvents = [];
 
         for (let h = 0; h < 18; h++) {
           const par = Number(pars[h] || 3);
@@ -1048,7 +1149,10 @@
           if (ev.complete) completedHoles++;
           if (ev.isPush) totalPushes++;
           if (ev.freeBirdPlayer) freeBirdEvents.push(`H${h + 1}: ${ev.freeBirdPlayer}`);
+          if (ev.bobMarleyPlayers && ev.bobMarleyPlayers.length) bobMarleyEvents.push(`H${h + 1}: ${ev.bobMarleyPlayers.join(', ')}`);
           if (ev.cuckPlayer) cuckEvents.push(`H${h + 1}: ${ev.cuckPlayer}`);
+          if (ev.frame === 'Par Frame') parFrameEvents.push(`H${h + 1}`);
+          if (ev.frame === 'Star Frame') starFrameEvents.push(`H${h + 1}`);
 
           players.forEach(p => {
             const s = (scoresMap[p.id] && scoresMap[p.id][h]) ? Number(scoresMap[p.id][h]) : 0;
@@ -1061,13 +1165,16 @@
             byId[p.id].totalPoints += ev.points[p.id] || 0;
             if (ev.isPush) byId[p.id].pushes += 1;
             if (ev.freeBird[p.id]) byId[p.id].freeBirds += 1;
+            if (ev.bobMarley[p.id]) byId[p.id].bobMarleys += 1;
             if (ev.cuck[p.id]) byId[p.id].cucks += 1;
+            if (ev.frame === 'Par Frame') byId[p.id].parFrames += 1;
+            if (ev.frame === 'Star Frame') byId[p.id].starFrames += 1;
           });
         }
 
         rows.forEach(r => {
           r.vsPar = r.holesPlayed > 0 ? r.totalStrokes - r.parPlayed : 0;
-          r.bobMarley = r.birdies >= 3;
+          r.mulligansUsed = (roundObjForStats && roundObjForStats.mulligans) ? countMulligansUsed(r.id, roundObjForStats.mulligans) : 0;
         });
 
         const sorted = rows.slice().sort((a, b) => {
@@ -1129,7 +1236,10 @@
           completedHoles,
           totalPushes,
           freeBirdEvents,
+          bobMarleyEvents,
           cuckEvents,
+          parFrameEvents,
+          starFrameEvents,
           regTieForFirst,
           leaders,
           playoff: po,
@@ -1137,18 +1247,32 @@
         };
       }
 
-      function checkBobMarleyToast(pid) {
-        const players = getActivePlayers();
-        const stats = computeRoundStats(players, state.round.scores, state.pars, state.round);
-        const r = stats.rows.find(x => x.id === pid);
-        if (!r) return;
-        const key = `${state.round.id}:${pid}`;
-        if (r.birdies >= 3 && !bobAlerted[key]) {
-          bobAlerted[key] = true;
-          toast(`🔥 Bob Marley! ${r.name} hit ${r.birdies} birdies!`);
-        } else if (r.birdies < 3 && bobAlerted[key]) {
-          delete bobAlerted[key];
+      function checkBobMarleyToast(holeIdx) {
+        const ev = evaluateHole(holeIdx, getActivePlayers(), state.round.scores, state.pars);
+        const bmKey = `${state.round.id}:BM:H${holeIdx + 1}`;
+        const sfKey = `${state.round.id}:SF:H${holeIdx + 1}`;
+        const pfKey = `${state.round.id}:PF:H${holeIdx + 1}`;
+        const hasBM = ev.bobMarleyPlayers && ev.bobMarleyPlayers.length === 3;
+        const hasSF = ev.frame === 'Star Frame';
+        const hasPF = ev.frame === 'Par Frame';
+
+        if (hasSF && hasBM && (!bobAlerted[sfKey] || !bobAlerted[bmKey])) {
+          bobAlerted[sfKey] = true; bobAlerted[bmKey] = true;
+          toast(`⭐🔥 STAR FRAME + BOB MARLEY on Hole ${holeIdx + 1}!`);
+        } else if (hasSF && !bobAlerted[sfKey]) {
+          bobAlerted[sfKey] = true;
+          toast(`⭐ STAR FRAME on Hole ${holeIdx + 1}! Everyone birdied!`);
+        } else if (hasBM && !bobAlerted[bmKey]) {
+          bobAlerted[bmKey] = true;
+          toast(`🔥 BOB MARLEY on Hole ${holeIdx + 1}! (${ev.bobMarleyPlayers.join(', ')})`);
+        } else if (hasPF && !bobAlerted[pfKey]) {
+          bobAlerted[pfKey] = true;
+          toast(`Par Frame on Hole ${holeIdx + 1}`);
         }
+
+        if (!hasBM) delete bobAlerted[bmKey];
+        if (!hasSF) delete bobAlerted[sfKey];
+        if (!hasPF) delete bobAlerted[pfKey];
       }
 
       function fmtVsPar(v) {
@@ -1260,8 +1384,11 @@
           windMph: wx.windMph !== '' && wx.windMph != null ? Number(wx.windMph) : '',
           birdies: r.birdies,
           freeBirds: r.freeBirds,
-          bobMarley: r.bobMarley,
-          cucks: r.cucks
+          bobMarleys: r.bobMarleys,
+          cucks: r.cucks,
+          mulligansUsed: r.mulligansUsed,
+          parFrames: r.parFrames,
+          starFrames: r.starFrames
         }));
 
         const holeScores = [];
@@ -1280,7 +1407,10 @@
                 pointEarned: ev.points[p.id] || 0,
                 allTiedPush: ev.isPush,
                 freeBird: !!ev.freeBird[p.id],
-                cuck: !!ev.cuck[p.id]
+                bobMarley: !!ev.bobMarley[p.id],
+                cuck: !!ev.cuck[p.id],
+                mulligan: isMulliganOnHole(p.id, h, roundObj.mulligans),
+                frame: ev.frame || '' 
               });
             }
           });
@@ -1306,7 +1436,10 @@
               pointEarned: (!allSame && x.strokes === minS) ? 1 : 0,
               allTiedPush: allSame,
               freeBird: false,
-              cuck: false
+              bobMarley: false,
+              cuck: false,
+              mulligan: false,
+              frame: '' 
             });
           });
         });
@@ -1344,25 +1477,26 @@
       }
 
       function getSummaryRows(payload) {
-        const rows = [['Round ID','Date','Tee/Layout','Players in Round','Player Name','Total Strokes','+/- Par','Total Points','Rank in Round','Notes','Weather','Temp (°F)','Wind (mph)','Birdies','Free Birds','Bob Marley?','Cucks']];
+        const rows = [['Round ID','Date','Tee/Layout','Players in Round','Player Name','Total Strokes','+/- Par','Total Points','Rank in Round','Notes','Weather','Temp (°F)','Wind (mph)','Birdies','Free Birds','Bob Marleys','Cucks','Mulligans Used','Par Frames','Star Frames']];
         payload.summaries.forEach(s => {
           rows.push([
             s.roundId, s.date, s.layout, s.playersCount, s.playerName,
             s.totalStrokes, s.vsPar, s.totalPoints, s.rankInRound, s.notes,
             s.weather, s.tempF, s.windMph, s.birdies, s.freeBirds,
-            s.bobMarley ? 'Yes' : 'No', s.cucks
+            s.bobMarleys, s.cucks, s.mulligansUsed, s.parFrames, s.starFrames
           ]);
         });
         return rows;
       }
 
       function getHoleRows(payload) {
-        const rows = [['Round ID','Date','Hole #','Par','Player Name','Strokes','Point Earned','All-Tied Push?','Free Bird?','Cuck?']];
+        const rows = [['Round ID','Date','Hole #','Par','Player Name','Strokes','Point Earned','All-Tied Push?','Free Bird?','Bob Marley?','Cuck?','Mulligan?','Frame']];
         payload.holeScores.forEach(h => {
           rows.push([
             h.roundId, h.date, h.hole, h.par, h.playerName,
             h.strokes, h.pointEarned, h.allTiedPush ? 'Yes' : 'No',
-            h.freeBird ? 'Yes' : 'No', h.cuck ? 'Yes' : 'No'
+            h.freeBird ? 'Yes' : 'No', h.bobMarley ? 'Yes' : 'No',
+            h.cuck ? 'Yes' : 'No', h.mulligan ? 'Yes' : 'No', h.frame || ''
           ]);
         });
         return rows;
@@ -1398,10 +1532,48 @@
         }
       }
 
+      function validateScriptUrl(raw) {
+        const url = String(raw || '').trim();
+        if (!url) return { ok: false, msg: 'Paste your Apps Script Web App URL in the Setup tab first.' };
+        if (url.includes('docs.google.com/spreadsheets')) {
+          return { ok: false, msg: 'That looks like your Google Sheet URL — you need the deployed Apps Script Web App URL ending in /exec (from Extensions → Apps Script → Deploy).' };
+        }
+        if (/\/dev(\?.*)?$/.test(url)) {
+          return { ok: false, msg: 'That URL ends in /dev (test deployment). Deploy as a Web App and copy the /exec URL instead.' };
+        }
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(\?.*)?$/.test(url) && !/^https:\/\/script\.googleusercontent\.com\//.test(url)) {
+          return { ok: false, msg: 'URL must be a Google Apps Script Web App URL starting with https://script.google.com/macros/s/... and ending in /exec.' };
+        }
+        return { ok: true, url };
+      }
+
+      async function testSyncUrl() {
+        const check = validateScriptUrl(state.scriptUrl);
+        if (!check.ok) {
+          setStatus('urlStatusBox', 'err', check.msg);
+          return;
+        }
+        setStatus('urlStatusBox', 'warn', 'Testing Apps Script Web App URL...');
+        try {
+          const res = await fetch(check.url, { method: 'GET', redirect: 'follow' });
+          const text = await res.text();
+          let data = null;
+          try { data = JSON.parse(text); } catch (_) {}
+          if (res.ok && data && data.ok) {
+            setStatus('urlStatusBox', 'ok', `Connected! Response: ${data.msg || 'JMB Sync Ready'}.`);
+            toast('Sync URL verified!');
+          } else {
+            setStatus('urlStatusBox', 'warn', 'Reached URL, but did not get JSON {"ok":true}. Make sure you pasted the latest doGet/doPost code and created a New deployment version with "Who has access: Anyone".');
+          }
+        } catch (err) {
+          setStatus('urlStatusBox', 'err', 'Could not read response from that URL. Open the /exec URL in a browser tab — you should see {"ok":true,"msg":"JMB Sync Ready"}. Confirm access is set to "Anyone".');
+        }
+      }
+
       async function syncPayloadToSheet(payload, statusElId) {
-        const url = (state.scriptUrl || '').trim();
-        if (!url) {
-          setStatus(statusElId, 'warn', 'Add your Google Apps Script Web App URL in the Setup tab first (or use Copy TSV / Download CSV).');
+        const check = validateScriptUrl(state.scriptUrl);
+        if (!check.ok) {
+          setStatus(statusElId, 'warn', check.msg);
           return;
         }
         if (payload.holeScores.length === 0) {
@@ -1411,31 +1583,36 @@
 
         setStatus(statusElId, 'warn', 'Syncing round to Google Sheet...');
         try {
-          const res = await fetch(url, {
+          const res = await fetch(check.url, {
             method: 'POST',
+            redirect: 'follow',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
           });
           let data = null;
           try { data = await res.json(); } catch (_) {}
-          if (res.ok && (!data || data.ok !== false)) {
-            setStatus(statusElId, 'ok', `Synced ${payload.roundId} (${payload.summaries.length} players, ${payload.holeScores.length} hole scores) to Google Sheet!`);
+          if (res.ok && data && data.ok === true) {
+            setStatus(statusElId, 'ok', `Synced ${payload.roundId}: ${data.summaryRows ?? payload.summaries.length} summaries & ${data.holeRows ?? payload.holeScores.length} hole scores added!`);
             toast('Synced to Google Sheet!');
+            return;
+          } else if (data && data.ok === false) {
+            throw new Error(data.error || 'Apps Script error');
           } else {
-            throw new Error((data && data.error) || `HTTP ${res.status}`);
+            throw new Error(`HTTP ${res.status}`);
           }
         } catch (err) {
           try {
-            await fetch(url, {
+            await fetch(check.url, {
               method: 'POST',
               mode: 'no-cors',
+              redirect: 'follow',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
               body: JSON.stringify(payload)
             });
-            setStatus(statusElId, 'ok', `Sent ${payload.roundId} to Apps Script endpoint. Check your Google Sheet to confirm new rows.`);
-            toast('Sync request sent!');
+            setStatus(statusElId, 'warn', `Sent ${payload.roundId} via fallback (no-cors). Check Round Summaries & Hole Scores in your Sheet — if empty, tap "Test Sync URL" in Setup.`);
+            toast('Sync request sent (check Sheet)');
           } catch (err2) {
-            setStatus(statusElId, 'err', 'Could not reach the sync URL. Check the URL in Setup or use Copy TSV / Download CSV.');
+            setStatus(statusElId, 'err', 'Could not reach the sync URL. Tap "Test Sync URL" in Setup or use Copy TSV / Download CSV.');
           }
         }
       }
@@ -1666,9 +1843,14 @@
         if (ev.cuckPlayer) {
           lb.innerHTML += `<span class="badge badge-cuck">💀 CUCK: ${escapeHtml(ev.cuckPlayer)}</span>`;
         }
-        stats.rows.filter(r => r.bobMarley).forEach(r => {
-          lb.innerHTML += `<span class="badge badge-bob">🔥 BOB MARLEY: ${escapeHtml(r.name)} (${r.birdies})</span>`;
-        });
+        if (ev.frame === 'Star Frame') {
+          lb.innerHTML += `<span class="badge badge-starframe">⭐ STAR FRAME</span>`;
+        } else if (ev.frame === 'Par Frame') {
+          lb.innerHTML += `<span class="badge badge-parframe">PAR FRAME</span>`;
+        }
+        if (ev.bobMarleyPlayers && ev.bobMarleyPlayers.length === 3) {
+          lb.innerHTML += `<span class="badge badge-bob">🔥 BOB MARLEY: ${escapeHtml(ev.bobMarleyPlayers.join(', '))}</span>`;
+        }
 
         // Hole strip (in play order: 1..18 or 10..18, 1..9)
         const strip = document.getElementById('holeStrip');
@@ -1705,8 +1887,17 @@
           const s = Number(arr[h] || 0);
           const pt = ev.points[p.id] || 0;
           const isFB = !!ev.freeBird[p.id];
+          const isBM = !!ev.bobMarley[p.id];
           const isCuck = !!ev.cuck[p.id];
           const r = byId[p.id];
+
+          const mo = getMullObj(p.id);
+          const nineKey = h < 9 ? 'front' : 'back';
+          const usedAt = mo[nineKey];
+          const mullHere = usedAt === h;
+          const mullOther = usedAt !== null && usedAt !== undefined && usedAt !== h;
+          const mullClass = mullHere ? 'used-here' : mullOther ? 'used-other' : 'avail';
+          const mullLabel = mullHere ? 'M ✓' : mullOther ? `M: H${usedAt + 1}` : 'M';
 
           const row = document.createElement('div');
           row.className = 'player-row' + (isCuck ? ' cucked' : pt === 1 ? ' winner' : ev.isPush ? ' pushed' : '');
@@ -1715,8 +1906,8 @@
           if (ev.isPush) badges += '<span class="badge badge-push">PUSH</span>';
           else if (pt === 1) badges += '<span class="badge badge-point">+1 PT</span>';
           if (isFB) badges += '<span class="badge badge-freebird">FREE BIRD</span>';
+          if (isBM) badges += '<span class="badge badge-bob">BOB MARLEY</span>';
           if (isCuck) badges += '<span class="badge badge-cuck">CUCK</span>';
-          if (r.bobMarley) badges += '<span class="badge badge-bob">BOB MARLEY</span>';
 
           row.innerHTML = `
             <div class="p-info">
@@ -1726,20 +1917,41 @@
                 <span>Tot: <strong>${r.totalStrokes || '-'}</strong></span>
                 <span>${r.holesPlayed ? fmtVsPar(r.vsPar) : 'E'}</span>
                 ${r.birdies > 0 ? `<span style="color:var(--blue)">🦅 ${r.birdies}</span>` : ''}
+                <button type="button" class="mull-btn ${mullClass}" ${mullOther ? 'disabled' : ''} title="1 tee-shot mulligan per 9 holes">${mullLabel}</button>
               </div>
             </div>
             <div class="stepper">
               <button class="step-btn minus" type="button" aria-label="Decrease score for ${escapeHtml(p.name)}">−</button>
-              <div class="score-val ${scoreClass(s, par)}">${s || '–'}</div>
+              <div class="score-val ${scoreClass(s, par)}" title="Tap score to clear">${s || '–'}</div>
               <button class="step-btn plus" type="button" aria-label="Increase score for ${escapeHtml(p.name)}">+</button>
             </div>
           `;
 
+          row.querySelector('.mull-btn').addEventListener('click', () => {
+            toggleMulligan(p.id, h);
+          });
+
+          row.querySelector('.score-val').addEventListener('click', () => {
+            if (Number(ensureScoreArray(p.id)[h] || 0) > 0) {
+              ensureScoreArray(p.id)[h] = 0;
+              saveState();
+              checkBobMarleyToast(h);
+              renderLive();
+              toast(`Cleared ${p.name} H${h + 1}`);
+            }
+          });
+
           row.querySelector('.minus').addEventListener('click', () => {
             const cur = Number(ensureScoreArray(p.id)[h] || 0);
-            ensureScoreArray(p.id)[h] = cur === 0 ? Math.max(1, par - 1) : Math.max(1, cur - 1);
+            if (cur === 0) {
+              ensureScoreArray(p.id)[h] = Math.max(1, par - 1);
+            } else if (cur === 1) {
+              ensureScoreArray(p.id)[h] = 0;
+            } else {
+              ensureScoreArray(p.id)[h] = cur - 1;
+            }
             saveState();
-            checkBobMarleyToast(p.id);
+            checkBobMarleyToast(h);
             renderLive();
           });
 
@@ -1747,7 +1959,7 @@
             const cur = Number(ensureScoreArray(p.id)[h] || 0);
             ensureScoreArray(p.id)[h] = cur === 0 ? par : Math.min(15, cur + 1);
             saveState();
-            checkBobMarleyToast(p.id);
+            checkBobMarleyToast(h);
             renderLive();
           });
 
@@ -1772,16 +1984,18 @@
           return;
         }
 
-        let sHtml = '<div class="table-wrap"><table><thead><tr><th class="left">Player</th><th>Pts</th><th>Str</th><th>+/-</th><th>🦅</th><th>FB</th><th>Cuck</th></tr></thead><tbody>';
+        let sHtml = '<div class="table-wrap"><table><thead><tr><th class="left">Player</th><th>Pts</th><th>Str</th><th>+/-</th><th>🦅</th><th>FB</th><th>BM</th><th>Cuck</th><th>M</th></tr></thead><tbody>';
         stats.rows.forEach(r => {
           sHtml += `<tr>
-            <td class="left"><strong>#${r.rank}</strong> ${escapeHtml(r.name)} ${r.bobMarley ? '<span class="badge badge-bob">BM</span>' : ''}</td>
+            <td class="left"><strong>#${r.rank}</strong> ${escapeHtml(r.name)}</td>
             <td style="color:var(--accent); font-weight:800;">${r.totalPoints}</td>
             <td>${r.totalStrokes || '–'}</td>
             <td>${r.holesPlayed ? fmtVsPar(r.vsPar) : '–'}</td>
             <td>${r.birdies}</td>
             <td style="color:var(--blue); font-weight:700;">${r.freeBirds}</td>
+            <td style="color:var(--purple); font-weight:700;">${r.bobMarleys}</td>
             <td style="color:var(--danger); font-weight:700;">${r.cucks}</td>
+            <td style="color:var(--amber); font-weight:700;">${r.mulligansUsed}</td>
           </tr>`;
         });
         sHtml += '</tbody></table></div>';
@@ -1792,9 +2006,10 @@
         let recapLines = [];
         if (wxParts.length) recapLines.push(`<strong>Weather:</strong> ${escapeHtml(wxParts.join(' • '))}`);
         if (stats.freeBirdEvents.length) recapLines.push(`<strong>Free Birds:</strong> ${escapeHtml(stats.freeBirdEvents.join(', '))}`);
-        const bobs = stats.rows.filter(r => r.bobMarley).map(r => `${r.name} (${r.birdies})`);
-        if (bobs.length) recapLines.push(`<strong>Bob Marleys:</strong> ${escapeHtml(bobs.join(', '))}`);
+        if (stats.bobMarleyEvents && stats.bobMarleyEvents.length) recapLines.push(`<strong>Bob Marleys:</strong> ${escapeHtml(stats.bobMarleyEvents.join(' • '))}`);
         if (stats.cuckEvents.length) recapLines.push(`<strong>Cucks:</strong> ${escapeHtml(stats.cuckEvents.join(', '))}`);
+        if (stats.starFrameEvents && stats.starFrameEvents.length) recapLines.push(`<strong>Star Frames:</strong> ${escapeHtml(stats.starFrameEvents.join(', '))}`);
+        if (stats.parFrameEvents && stats.parFrameEvents.length) recapLines.push(`<strong>Par Frames:</strong> ${escapeHtml(stats.parFrameEvents.join(', '))}`);
         if (stats.tieOutcomeLabel) recapLines.unshift(`<span class="playoff-chip">${escapeHtml(stats.tieOutcomeLabel)}</span>`);
         if (stats.playoff && stats.playoff.holes && stats.playoff.holes.length) {
           const poLine = stats.playoff.holes.map(ph => {
@@ -1852,14 +2067,17 @@
             a.strokes += r.totalStrokes;
             a.vsParSum += r.vsPar;
             a.freeBirds += r.freeBirds;
-            a.bobMarleys += r.bobMarley ? 1 : 0;
+            a.bobMarleys += r.bobMarleys;
             a.cucks += r.cucks;
+            a.mulligans = (a.mulligans || 0) + r.mulligansUsed;
+            a.parFrames = (a.parFrames || 0) + (r.parFrames || 0);
+            a.starFrames = (a.starFrames || 0) + (r.starFrames || 0);
             if (r.rank === 1 || r.rank === '1') a.wins += 1;
           });
         });
 
         const sorted = Object.values(agg).sort((a, b) => b.pts - a.pts || (a.strokes / a.rounds) - (b.strokes / b.rounds));
-        let html = '<div class="table-wrap"><table><thead><tr><th class="left">Player</th><th>Rds</th><th>Pts</th><th>Avg Str</th><th>Wins</th><th>FB</th><th>BM</th><th>Cuck</th></tr></thead><tbody>';
+        let html = '<div class="table-wrap"><table><thead><tr><th class="left">Player</th><th>Rds</th><th>Pts</th><th>Avg Str</th><th>Wins</th><th>FB</th><th>BM</th><th>Cuck</th><th>M</th></tr></thead><tbody>';
         sorted.forEach(a => {
           const avgStr = a.rounds ? (a.strokes / a.rounds).toFixed(1) : '0.0';
           html += `<tr>
@@ -1871,6 +2089,7 @@
             <td style="color:var(--blue); font-weight:700;">${a.freeBirds}</td>
             <td style="color:var(--purple); font-weight:700;">${a.bobMarleys}</td>
             <td style="color:var(--danger); font-weight:700;">${a.cucks}</td>
+            <td style="color:var(--amber); font-weight:700;">${a.mulligans || 0}</td>
           </tr>`;
         });
         html += '</tbody></table></div>';
@@ -1890,6 +2109,7 @@
                 <strong>${rec.date}</strong> <span style="color:var(--muted); font-size:12px;">• ${escapeHtml(rec.layout)}</span>
                 <div class="mono" style="color:var(--muted); margin-top:2px;">${rec.id} • ${st.totalPushes} Pushes${wxStr ? ` • ${escapeHtml(wxStr)}` : ''}</div>
                 ${st.tieOutcomeLabel ? `<div style="margin-top:4px;"><span class="playoff-chip">${escapeHtml(st.tieOutcomeLabel)}</span></div>` : ''}
+                ${(st.starFrameEvents && st.starFrameEvents.length) ? `<span class="badge badge-starframe" style="margin-top:4px;">⭐ ${st.starFrameEvents.length} Star Frame${st.starFrameEvents.length === 1 ? '' : 's'}</span> ` : ''}${(st.parFrameEvents && st.parFrameEvents.length) ? `<span class="badge badge-parframe" style="margin-top:4px;">${st.parFrameEvents.length} Par Frame${st.parFrameEvents.length === 1 ? '' : 's'}</span>` : ''}
               </div>
               <button class="btn-secondary" type="button" style="padding:6px 10px; font-size:11.5px;">Sync</button>
             </div>
@@ -2075,6 +2295,7 @@
               notes: state.round.notes || '',
               weather: Object.assign({ condition: '', tempF: '', windMph: '', gustMph: '' }, state.round.weather || {}),
               playoff: JSON.parse(JSON.stringify(state.round.playoff || { status: 'none', winnerId: null, tiedIds: [], holes: [] })),
+              mulligans: JSON.parse(JSON.stringify(state.round.mulligans || {})),
               pars: state.pars.slice(),
               players: players.map(p => ({ id: p.id, name: p.name })),
               scores: JSON.parse(JSON.stringify(state.round.scores))
@@ -2091,6 +2312,7 @@
               notes: '',
               weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
               playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
+              mulligans: {},
               scores: {}
             };
             saveState();
@@ -2152,6 +2374,7 @@
       document.getElementById('roundLayoutInput').addEventListener('change', e => { state.round.layout = e.target.value; saveState(); });
       document.getElementById('roundNotesInput').addEventListener('input', e => { state.round.notes = e.target.value; saveState(); });
       document.getElementById('scriptUrlInput').addEventListener('input', e => { state.scriptUrl = e.target.value.trim(); saveState(); });
+      document.getElementById('testSyncUrlBtn').addEventListener('click', testSyncUrl);
 
       document.getElementById('newRoundBtn').addEventListener('click', () => {
         showModal(
@@ -2170,6 +2393,7 @@
               notes: '',
               weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
               playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
+              mulligans: {},
               scores: {}
             };
             saveState();
