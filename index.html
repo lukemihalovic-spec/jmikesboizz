@@ -606,6 +606,7 @@
             <div class="hole-num" id="liveHoleNum">Hole 1</div>
             <div class="hole-meta">
               <span class="badge badge-par" id="liveHolePar">Par 3</span>
+              <span class="badge badge-par" id="liveHoleDist" style="display:none;"></span>
               <span id="liveRuleBadge" class="badge badge-push">All Tied = Push</span>
             </div>
           </div>
@@ -734,6 +735,10 @@
       <div class="card">
         <div class="card-title">Round Info</div>
         <div style="margin-bottom:10px;">
+          <label class="field-label" for="courseSelect">Course</label>
+          <select id="courseSelect"></select>
+        </div>
+        <div style="margin-bottom:10px;">
           <label class="field-label">Starting Hole</label>
           <div class="seg-toggle" role="group" aria-label="Starting hole">
             <button type="button" class="seg-btn active" id="startHole1Btn">Hole 1 (Front 9)</button>
@@ -784,11 +789,11 @@
 
       <div class="card">
         <div class="card-title">
-          <span>Calvert Road Par Settings</span>
+          <span id="parSettingsTitle">Calvert Road Par Settings</span>
           <span id="settingsParTotal" style="color:var(--accent);">Par 55</span>
         </div>
         <p style="font-size:12px; color:var(--muted); margin:0 0 10px;">
-          Defaults to 17 Par 3s + 1 Par 4 (Hole 13). Adjust for alt pins or tees.
+          <span id="parSettingsNote">Defaults to 17 Par 3s + 1 Par 4 (Hole 13). Adjust for alt pins or tees.</span>
         </p>
         <div class="par-grid" id="parEditorGrid"></div>
       </div>
@@ -871,6 +876,36 @@
       const STORAGE_KEY = 'j_mikes_boizz_calvert_v2';
       const OLD_DEFAULT_PARS = [3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,4];
       const DEFAULT_PARS = [3,3,3,3,3,3,3,3,3,3,3,3,4,3,3,3,3,3]; // Hole 13 Par 4, Hole 18 Par 3 (Total Par 55)
+      const COURSES = {
+        calvert: {
+          id: 'calvert',
+          name: 'Calvert Road Disc Golf Course',
+          shortName: 'Calvert Road DGC',
+          location: 'College Park, MD',
+          lat: 38.9757,
+          lon: -76.9170,
+          pars: [3,3,3,3,3,3,3,3,3,3,3,3,4,3,3,3,3,3], // 17 Par 3s + Hole 13 Par 4 = 55
+          distances: null,
+          parNote: 'Defaults to 17 Par 3s + 1 Par 4 (Hole 13). Adjust for alt pins or tees.'
+        },
+        meshach: {
+          id: 'meshach',
+          name: 'The Glades at Meshach Run',
+          shortName: 'Meshach Run',
+          location: 'McHenry, MD',
+          lat: 39.5584,
+          lon: -79.3528,
+          pars: [3,3,3,3,4,3,3,3,4, 4,3,4,3,3,3,3,4,4], // Front 29 + Back 31 = 60
+          distances: [200,237,212,315,400,170,320,140,460, 236,270,403,218,290,267,306,387,351],
+          parNote: 'The Glades at Meshach Run (Front 9 Par 29, Back 9 Par 31, Total Par 60).'
+        }
+      };
+      function getCourse(id) { return COURSES[id] || COURSES.calvert; }
+      function getExportLayout(roundObj) {
+        const c = getCourse(roundObj.courseId);
+        if (c.id === 'calvert') return roundObj.layout || 'White Tees';
+        return roundObj.startHole === 10 ? `${c.name} — Back 9 Start` : c.name;
+      }
       const DEFAULT_ROSTER = [
         { id: 'p1', name: 'Luke', active: true },
         { id: 'p2', name: 'Kyle Y', active: true },
@@ -906,6 +941,7 @@
             date: todayISO(),
             layout: 'White Tees',
             startHole: 1,
+              courseId: 'calvert',
             notes: '',
             weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
             playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
@@ -933,6 +969,7 @@
           if (!round.playoff) round.playoff = { status: 'none', winnerId: null, tiedIds: [], holes: [] };
           if (!round.mulligans) round.mulligans = {};
           if (round.startHole !== 10) round.startHole = 1;
+          if (!round.courseId || !COURSES[round.courseId]) round.courseId = 'calvert';
           return Object.assign(defaultState(), parsed, {
             roster: Array.isArray(parsed.roster) && parsed.roster.length ? parsed.roster : JSON.parse(JSON.stringify(DEFAULT_ROSTER)),
             pars: (Array.isArray(parsed.pars) && parsed.pars.length === 18 && JSON.stringify(parsed.pars) !== JSON.stringify(OLD_DEFAULT_PARS)) ? parsed.pars : DEFAULT_PARS.slice(),
@@ -1371,7 +1408,7 @@
         const summaries = stats.rows.map(r => ({
           roundId: roundObj.id,
           date: roundObj.date,
-          layout: roundObj.layout,
+          layout: getExportLayout(roundObj),
           playersCount: playersList.length,
           playerName: r.name,
           totalStrokes: r.totalStrokes,
@@ -1448,7 +1485,7 @@
         return {
           roundId: roundObj.id,
           date: roundObj.date,
-          layout: roundObj.layout,
+          layout: getExportLayout(roundObj),
           playersCount: playersList.length,
           notes: combinedNotes,
           weather: {
@@ -1506,9 +1543,10 @@
         const btn = document.getElementById('fetchWeatherBtn');
         btn.disabled = true;
         btn.textContent = 'Fetching weather...';
-        setStatus('wxStatusBox', 'warn', 'Loading live weather for Calvert Road Park (College Park, MD)...');
+        const curCourse = getCourse(state.round.courseId);
+        setStatus('wxStatusBox', 'warn', `Loading live weather for ${curCourse.name} (${curCourse.location})...`);
         try {
-          const url = 'https://api.open-meteo.com/v1/forecast?latitude=38.9757&longitude=-76.9170&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph';
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${curCourse.lat}&longitude=${curCourse.lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph`;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
@@ -1528,7 +1566,7 @@
           setStatus('wxStatusBox', 'err', 'Could not reach Open-Meteo (offline or blocked). Enter Condition, Temp, and Wind manually above.');
         } finally {
           btn.disabled = false;
-          btn.textContent = 'Fetch Live Weather (Calvert Road Park)';
+          btn.textContent = `Fetch Live Weather (${getCourse(state.round.courseId).shortName})`;
         }
       }
 
@@ -1620,7 +1658,11 @@
       // Renderers
       function renderHeader() {
         const tp = totalPar();
-        document.getElementById('courseSubtitle').textContent = `Calvert Road DGC • Par ${tp}${state.round.startHole === 10 ? ' • Back 9 Start' : ''}`;
+        const c = getCourse(state.round.courseId);
+        document.getElementById('courseSubtitle').textContent = `${c.shortName} • Par ${tp}${state.round.startHole === 10 ? ' • Back 9 Start' : ''}`;
+        const pt = document.getElementById('parSettingsTitle'); if (pt) pt.textContent = `${c.shortName} Par Settings`;
+        const pn = document.getElementById('parSettingsNote'); if (pn) pn.textContent = c.parNote;
+        const wb = document.getElementById('fetchWeatherBtn'); if (wb && !wb.disabled) wb.textContent = `Fetch Live Weather (${c.shortName})`;
         document.getElementById('headerParPill').textContent = `Par ${tp}`;
         document.getElementById('settingsParTotal').textContent = `Par ${tp}`;
 
@@ -1815,6 +1857,14 @@
         const pos = Math.max(0, order.indexOf(h));
         document.getElementById('liveHoleNum').textContent = `Hole ${h + 1} (${pos + 1}/18)`;
         document.getElementById('liveHolePar').textContent = `Par ${par}`;
+        const curC = getCourse(state.round.courseId);
+        const distEl = document.getElementById('liveHoleDist');
+        if (curC.distances && curC.distances[h]) {
+          distEl.style.display = 'inline-flex';
+          distEl.textContent = `${curC.distances[h]} ft`;
+        } else {
+          distEl.style.display = 'none';
+        }
         document.getElementById('prevHoleBtn').disabled = pos === 0;
         document.getElementById('nextHoleBtn').disabled = pos === 17;
 
@@ -2158,6 +2208,18 @@
         }
 
         // Round info
+        const cSel = document.getElementById('courseSelect');
+        if (cSel.options.length !== Object.keys(COURSES).length) {
+          cSel.innerHTML = '';
+          Object.values(COURSES).forEach(co => {
+            const opt = document.createElement('option');
+            opt.value = co.id;
+            const cPar = co.pars.reduce((a, b) => a + b, 0);
+            opt.textContent = `${co.name} (Par ${cPar})`;
+            cSel.appendChild(opt);
+          });
+        }
+        cSel.value = getCourse(state.round.courseId).id;
         document.getElementById('startHole1Btn').classList.toggle('active', state.round.startHole !== 10);
         document.getElementById('startHole10Btn').classList.toggle('active', state.round.startHole === 10);
         document.getElementById('roundDateInput').value = state.round.date || todayISO();
@@ -2302,6 +2364,7 @@
             };
             state.history.push(snapshot);
             const keepStart = state.round.startHole === 10 ? 10 : 1;
+            const keepCourse = state.round.courseId && COURSES[state.round.courseId] ? state.round.courseId : 'calvert';
             state.currentHole = keepStart === 10 ? 9 : 0;
             bobAlerted = {};
             state.round = {
@@ -2309,6 +2372,7 @@
               date: todayISO(),
               layout: state.round.layout || 'White Tees',
               startHole: keepStart,
+              courseId: keepCourse,
               notes: '',
               weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
               playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
@@ -2368,6 +2432,20 @@
         renderLive();
         toast(num === 10 ? 'Starting on Hole 10 (Back 9 wrap)' : 'Starting on Hole 1 (Front 9)');
       }
+      document.getElementById('courseSelect').addEventListener('change', e => {
+        const nextId = e.target.value;
+        const nextC = getCourse(nextId);
+        state.round.courseId = nextC.id;
+        state.pars = nextC.pars.slice();
+        if (!hasAnyScoreInRound()) {
+          state.currentHole = state.round.startHole === 10 ? 9 : 0;
+        }
+        saveState();
+        renderHeader();
+        renderSetup();
+        renderLive();
+        toast(`Switched to ${nextC.shortName} (Par ${totalPar()})`);
+      });
       document.getElementById('startHole1Btn').addEventListener('click', () => setStartHole(1));
       document.getElementById('startHole10Btn').addEventListener('click', () => setStartHole(10));
       document.getElementById('roundDateInput').addEventListener('change', e => { state.round.date = e.target.value; saveState(); });
@@ -2383,6 +2461,7 @@
           'Clear Scores',
           () => {
             const keepStart = state.round.startHole === 10 ? 10 : 1;
+            const keepCourse = state.round.courseId && COURSES[state.round.courseId] ? state.round.courseId : 'calvert';
             state.currentHole = keepStart === 10 ? 9 : 0;
             bobAlerted = {};
             state.round = {
@@ -2390,6 +2469,7 @@
               date: todayISO(),
               layout: state.round.layout || 'White Tees',
               startHole: keepStart,
+              courseId: keepCourse,
               notes: '',
               weather: { condition: '', tempF: '', windMph: '', gustMph: '' },
               playoff: { status: 'none', winnerId: null, tiedIds: [], holes: [] },
